@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>THE FINAL MASTERPIECE - Skin Builder</title>
+    
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/Sortable/1.15.0/Sortable.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;600&display=swap" rel="stylesheet">
+
+    <style>
+        :root { --miku: #39C5BB; }
+        * { margin: 0; padding: 0; box-sizing: border-box; touch-action: manipulation; }
+
+        body { 
+            font-family: 'Kanit', sans-serif; 
+            background: #000; 
+            color: white; 
+            display: flex; 
+            flex-direction: column; 
+            align-items: center; 
+            min-height: 100vh;
+        }
+        
+        /* ✅ ส่วนควบคุม: รองรับ Mobile, จัดระเบียบให้ใช้ง่าย */
+        .ui-panel {
+            position: sticky; top: 0; z-index: 1000; width: 100%; 
+            background: rgba(10, 10, 10, 0.95); backdrop-filter: blur(10px); 
+            border-bottom: 1px solid #333; padding: 15px;
+            display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); gap: 10px;
+        }
+
+        .input-group { display: flex; flex-direction: column; gap: 4px; }
+        label { font-size: 11px; color: var(--miku); font-weight: bold; text-transform: uppercase; }
+        
+        input { 
+            background: #111; border: 1px solid var(--miku); color: #fff; 
+            padding: 10px; border-radius: 8px; font-size: 14px; outline: none;
+        }
+
+        .actions { display: flex; gap: 10px; grid-column: span 1; align-items: flex-end; }
+        .btn { 
+            flex: 1; border: none; border-radius: 8px; padding: 12px; 
+            font-weight: bold; cursor: pointer; transition: 0.2s;
+        }
+        .btn-up { background: var(--miku); color: #000; }
+        .btn-sav { background: #fff; color: #000; }
+        .btn:active { transform: scale(0.95); }
+
+        /* ✅ พื้นที่วางรูป: Scroll ได้ถ้ามีสกินเยอะมาก */
+        #stage { 
+            width: 100%; overflow: auto; padding: 50px 20px; 
+            display: flex; justify-content: center; align-items: flex-start;
+        }
+        
+        /* ✅ ระบบ Grid: ชิดสนิท และใช้ Negative Gap เพื่อการซ้อนทับ (Overlap) */
+        #collage {
+            display: grid;
+            grid-gap: var(--gy, 0px) var(--gx, 0px); /* คุมระยะห่าง/การซ้อน */
+            background: transparent;
+            width: fit-content;
+        }
+
+        .item {
+            position: relative; 
+            width: var(--w, 120px); 
+            aspect-ratio: 100 / 142; /* ✅ สัดส่วนเท่ากันทุกใบ แถวตรงเป๊ะ */
+            overflow: visible; /* ✅ ยอมให้แท็กสกินซ้อนภาพอื่นได้ ไม่โดนตัด */
+            cursor: move;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .item img {
+            width: 100%; height: 100%; 
+            object-fit: contain; /* ✅ เห็นครบทุกส่วน ไม่ตัดป้าย Limited ทิ้ง */
+            display: block; pointer-events: none;
+            /* เพิ่มเงาเล็กน้อยเพื่อให้การซ้อนดูมีมิติ */
+            filter: drop-shadow(0 0 2px rgba(0,0,0,0.5));
+        }
+
+        /* ปุ่มลบสกิน */
+        .del {
+            position: absolute; top: -10px; right: -10px; background: #ff4757; color: white;
+            width: 24px; height: 24px; border-radius: 50%; font-size: 14px;
+            display: flex; align-items: center; justify-content: center; 
+            z-index: 100; border: 2px solid #000; cursor: pointer;
+        }
+
+        /* หน้าโหลด */
+        #load { 
+            position: fixed; inset: 0; background: rgba(0,0,0,0.9); 
+            z-index: 2000; display: none; flex-direction: column; 
+            justify-content: center; align-items: center; 
+        }
+
+        /* สำหรับหน้าจอใหญ่ขึ้น */
+        @media (min-width: 768px) {
+            .ui-panel { grid-template-columns: repeat(6, 1fr); }
+            .actions { grid-column: span 2; }
+        }
+    </style>
+</head>
+<body>
+
+<div id="load"><div style="color:var(--miku); font-size: 1.2rem;">กำลังสแกนตัดขอบและจัดพิกเซล...</div></div>
+
+<div class="ui-panel">
+    <div class="input-group"><label>จำนวนรูปต่อแถว</label><input type="number" id="cols" value="8"></div>
+    <div class="input-group"><label>ขนาดรูป (px)</label><input type="number" id="w" value="120"></div>
+    <div class="input-group"><label>ชิดซ้าย-ขวา (ติดลบ=ซ้อน)</label><input type="number" id="gx" value="-15"></div>
+    <div class="input-group"><label>ชิดบน-ล่าง (ติดลบ=ซ้อน)</label><input type="number" id="gy" value="-25"></div>
+    <div class="actions">
+        <button class="btn btn-up" onclick="document.getElementById('file').click()">+ เพิ่มสกิน</button>
+        <button class="btn btn-sav" onclick="save()">💾 เซฟภาพ</button>
+    </div>
+    <input type="file" id="file" multiple accept="image/*" style="display:none">
+</div>
+
+<div id="stage">
+    <div id="collage"></div>
+</div>
+
+<script>
+    const collage = document.getElementById('collage');
+    const load = document.getElementById('load');
+
+    // ✅ ฟังก์ชันหัวใจสำคัญ: สแกนพิกเซลและตัด "พื้นที่โปร่งใสทิพย์" ทิ้งอัตโนมัติ
+    async function cropImage(file) {
+        return new Promise(resolve => {
+            const img = new Image();
+            img.src = URL.createObjectURL(file);
+            img.onload = () => {
+                const cvs = document.createElement('canvas');
+                const ctx = cvs.getContext('2d', {willReadFrequently:true});
+                cvs.width = img.width; cvs.height = img.height;
+                ctx.drawImage(img, 0, 0);
+
+                const data = ctx.getImageData(0,0,cvs.width,cvs.height).data;
+                let top=cvs.height, bottom=0, left=cvs.width, right=0;
+                
+                // สแกนหาขอบเขตพิกเซลจริง (Alpha > 15)
+                for(let y=0; y<cvs.height; y++) {
+                    for(let x=0; x<cvs.width; x++) {
+                        if(data[(y*cvs.width+x)*4+3] > 15) {
+                            top=Math.min(top,y); bottom=Math.max(bottom,y);
+                            left=Math.min(left,x); right=Math.max(right,x);
+                        }
+                    }
+                }
+
+                // ถ้าเป็นรูปว่างเปล่า ให้คืนค่าเดิม
+                if(right < left) { resolve(img.src); return; }
+
+                const cropCvs = document.createElement('canvas');
+                cropCvs.width = right-left+1; 
+                cropCvs.height = bottom-top+1;
+                cropCvs.getContext('2d').drawImage(img, left, top, cropCvs.width, cropCvs.height, 0, 0, cropCvs.width, cropCvs.height);
+                
+                resolve(cropCvs.toDataURL());
+                URL.revokeObjectURL(img.src);
+            };
+        });
+    }
+
+    // ✅ อัปเดตการแสดงผลตามตัวเลขที่กรอก
+    function updateUI() {
+        collage.style.gridTemplateColumns = `repeat(${document.getElementById('cols').value}, auto)`;
+        collage.style.setProperty('--w', document.getElementById('w').value + 'px');
+        collage.style.setProperty('--gx', document.getElementById('gx').value + 'px');
+        collage.style.setProperty('--gy', document.getElementById('gy').value + 'px');
+    }
+
+    ['cols','w','gx','gy'].forEach(id => document.getElementById(id).oninput = updateUI);
+
+    // ✅ จัดการอัปโหลดไฟล์
+    document.getElementById('file').onchange = async (e) => {
+        const files = Array.from(e.target.files);
+        if(!files.length) return;
+        
+        load.style.display = 'flex';
+        for(let f of files) {
+            const croppedUrl = await cropImage(f);
+            const div = document.createElement('div');
+            div.className = 'item';
+            div.innerHTML = `<button class="del" onclick="this.parentElement.remove(); updateUI();">✕</button><img src="${croppedUrl}">`;
+            collage.appendChild(div);
+        }
+        load.style.display = 'none';
+        updateUI();
+    };
+
+    // ✅ ระบบลากสลับตำแหน่ง (SortableJS)
+    new Sortable(collage, { 
+        animation: 150,
+        ghostClass: 'sortable-ghost'
+    });
+
+    // ✅ บันทึกภาพผลงาน
+    async function save() {
+        if(!collage.children.length) return;
+        load.style.display = 'flex';
+        
+        // ซ่อนปุ่มลบชั่วคราว
+        const buttons = document.querySelectorAll('.del');
+        buttons.forEach(b => b.style.opacity = '0');
+
+        try {
+            const canvas = await html2canvas(collage, { 
+                scale: 2.5, // ✅ ความชัดระดับพรีเมียม
+                backgroundColor: null, // ✅ พื้นหลังโปร่งใส
+                useCORS: true,
+                logging: false
+            });
+            const link = document.createElement('a');
+            link.download = `Skin-Collage-${Date.now()}.png`;
+            link.href = canvas.toDataURL('image/png');
+            link.click();
+        } catch (err) {
+            alert('เกิดข้อผิดพลาดในการบันทึกรูปภาพครับเอย');
+        } finally {
+            buttons.forEach(b => b.style.opacity = '1');
+            load.style.display = 'none';
+        }
+    }
+
+    // รันครั้งแรก
+    updateUI();
+</script>
+</body>
+</html>
